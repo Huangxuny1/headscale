@@ -153,6 +153,13 @@ func TestConfigFields(t *testing.T) {
 		"tuning.register_cache_max_entries",
 		"tuning.node_store_batch_size",
 		"tuning.node_store_batch_timeout",
+		"ha.mode",
+		"ha.lease_ttl",
+		"ha.renew_interval",
+		"ha.retry_interval",
+		"ha.holder_id",
+		"ha.advertise_addr",
+		"ha.standby_proxy",
 	}
 	// dns.extra_records is a list, a leaf like any other.
 	wantOpen := []string{
@@ -250,6 +257,7 @@ func TestConfigTree(t *testing.T) {
 		"api.cors",
 		"api.rate_limit",
 		"tuning",
+		"ha",
 	}
 
 	var cfg Config

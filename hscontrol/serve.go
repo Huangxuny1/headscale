@@ -46,6 +46,15 @@ func RunServer(ctx context.Context, l *config.Loaded, stdout io.Writer) error {
 	ctx, stop := serveSignals(ctx)
 	defer stop()
 
+	if cfg.HA.IsActiveStandby() {
+		err := runHAServer(ctx, cfg, stdout)
+		if err != nil {
+			return types.ExplainBindError(err)
+		}
+
+		return nil
+	}
+
 	app, err := NewHeadscale(ctx, cfg)
 	if err != nil {
 		if squibbleErr, ok := errors.AsType[squibble.ValidationError](err); ok {
@@ -213,62 +222,94 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	legacyAPI, tailscaleAPI, headscaleAPI := h.apiHandlers()
 
 	// Servers: each stop shuts down within drain, then closes what is left.
-	socket, err := h.listenSocket(ctx, legacyAPI, tailscaleAPI, headscaleAPI)
-	if err != nil {
-		return err
-	}
+	var (
+		tlsCfg      *tlsBundle
+		mainHTTPSrv *http.Server
+	)
 
-	//nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
-	stopSocket := socket.start(errorGroup, drain)
-	defer stopSocket()
+	if h.haHooks != nil {
+		detachSocket := h.haHooks.AttachSocket(
+			socketHandler(legacyAPI, tailscaleAPI, headscaleAPI),
+		)
+		stopSocket := sync.OnceFunc(func() { detachSocket(drain()) })
+		defer stopSocket()
 
-	tlsBundle, stopTLS, err := h.startTLS(ctx)
-	if err != nil {
-		return err
-	}
-	defer stopTLS()
+		tlsCfg = &tlsBundle{Reload: h.haHooks.ReloadTLS}
+		router := h.createRouter(legacyAPI, tailscaleAPI, headscaleAPI)
 
-	router := h.createRouter(legacyAPI, tailscaleAPI, headscaleAPI)
+		detachMain := h.haHooks.AttachMain(router)
+		stopMain := sync.OnceFunc(func() { detachMain(drain()) })
+		defer stopMain()
 
-	mainHTTP, err := h.listenMain(ctx, tlsBundle.Config, router)
-	if err != nil {
-		return err
-	}
-
-	stopMain := mainHTTP.start(errorGroup, drain) //nolint:contextcheck // as stopSocket
-	defer stopMain()
-
-	insecureTLS, err := listenInsecureTLS(router)
-	if err != nil {
-		return err
-	}
-
-	//nolint:contextcheck // as stopSocket
-	stopInsecureTLS := insecureTLS.start(errorGroup, drain)
-	defer stopInsecureTLS()
-
-	//nolint:contextcheck // as stopSocket
-	stopACME := tlsBundle.acmeListener().start(errorGroup, drain)
-	defer stopACME()
-
-	// After the challenge listeners bind, or certmagic binds the port
-	// itself.
-	if tlsBundle.Manage != nil {
-		err := tlsBundle.Manage(ctx)
-		if err != nil {
-			return fmt.Errorf("managing TLS certificate: %w", err)
+		if h.cfg.MetricsAddr != "" {
+			detachMetrics := h.haHooks.AttachMetrics(h.debugHTTPServer().Handler)
+			stopDebug := sync.OnceFunc(func() { detachMetrics(drain()) })
+			defer stopDebug()
 		}
+	} else {
+		socket, err := h.listenSocket(ctx, legacyAPI, tailscaleAPI, headscaleAPI)
+		if err != nil {
+			return err
+		}
+
+		//nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
+		stopSocket := socket.start(errorGroup, drain)
+		defer stopSocket()
+
+		var stopTLS func()
+
+		tlsCfg, stopTLS, err = h.startTLS(ctx)
+		if err != nil {
+			return err
+		}
+		defer stopTLS()
+
+		router := h.createRouter(legacyAPI, tailscaleAPI, headscaleAPI)
+
+		mainHTTP, err := h.listenMain(ctx, tlsCfg.Config, router)
+		if err != nil {
+			return err
+		}
+
+		mainHTTPSrv = mainHTTP.srv
+
+		//nolint:contextcheck // as stopSocket
+		stopMain := mainHTTP.start(errorGroup, drain)
+		defer stopMain()
+
+		insecureTLS, err := listenInsecureTLS(router)
+		if err != nil {
+			return err
+		}
+
+		//nolint:contextcheck // as stopSocket
+		stopInsecureTLS := insecureTLS.start(errorGroup, drain)
+		defer stopInsecureTLS()
+
+		//nolint:contextcheck // as stopSocket
+		stopACME := tlsCfg.acmeListener().start(errorGroup, drain)
+		defer stopACME()
+
+		// After the challenge listeners bind, or certmagic binds the port
+		// itself.
+		if tlsCfg.Manage != nil {
+			err := tlsCfg.Manage(ctx)
+			if err != nil {
+				return fmt.Errorf("managing TLS certificate: %w", err)
+			}
+		}
+
+		debug, err := h.listenMetrics(ctx)
+		if err != nil {
+			return err
+		}
+
+		//nolint:contextcheck // as stopSocket
+		stopDebug := debug.start(errorGroup, drain)
+		defer stopDebug()
 	}
 
-	debug, err := h.listenMetrics(ctx)
-	if err != nil {
-		return err
-	}
-
-	stopDebug := debug.start(errorGroup, drain) //nolint:contextcheck // as stopSocket
-	defer stopDebug()
-
-	stopTailSQL, err := h.startTailSQL(ctx, errorGroup, mainHTTP.srv)
+	stopTailSQL, err := h.startTailSQL(ctx, errorGroup, mainHTTPSrv)
 	if err != nil {
 		return err
 	}
@@ -290,11 +331,16 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	defer stopTasks()
 
 	//nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
-	stopReload := h.startReload(tlsBundle)
+	stopReload := h.startReload(tlsCfg)
 	defer stopReload()
 
 	// Dependents start once every listener is bound.
-	sdNotify("READY=1")
+	if h.haHooks != nil {
+		h.haHooks.SetReady(true)
+	} else {
+		sdNotify("READY=1")
+	}
+
 	h.ready.Store(true)
 
 	// The caller stopped Serve, or a component failed.
@@ -302,7 +348,12 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 
 	log.Info().Str("reason", context.Cause(ctx).Error()).Msg("shutting down gracefully")
 	h.ready.Store(false)
-	sdNotify("STOPPING=1")
+
+	if h.haHooks != nil {
+		h.haHooks.SetReady(false)
+	} else {
+		sdNotify("STOPPING=1")
+	}
 
 	return nil
 }
