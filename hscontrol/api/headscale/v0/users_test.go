@@ -137,7 +137,11 @@ func TestListUsers(t *testing.T) {
 			},
 			ids[:5],
 		)
-		require.Equal(t, 3, pages)
+		require.Equal(
+			t,
+			3,
+			pages,
+		)
 	})
 
 	t.Run("walk a filter", func(t *testing.T) {
@@ -268,24 +272,28 @@ func TestGetUser(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
 	got := decodeUser(t, rec.Body.Bytes())
-	require.Equal(t, User{
-		ID:        strconv.FormatUint(uint64(alice.ID), 10),
-		Name:      "alice",
-		LoginName: "alice",
-		Provider:  "local",
-		NodeCount: 2,
-		Nodes: []NodeReference{
-			{
-				ID:   strconv.FormatUint(uint64(nodes[0].ID), 10),
-				Name: stored[0].GivenName(),
+	require.Equal(
+		t,
+		User{
+			ID:        strconv.FormatUint(uint64(alice.ID), 10),
+			Name:      "alice",
+			LoginName: "alice",
+			Provider:  "local",
+			NodeCount: 2,
+			Nodes: []NodeReference{
+				{
+					ID:   strconv.FormatUint(uint64(nodes[0].ID), 10),
+					Name: stored[0].GivenName(),
+				},
+				{
+					ID:   strconv.FormatUint(uint64(nodes[1].ID), 10),
+					Name: stored[1].GivenName(),
+				},
 			},
-			{
-				ID:   strconv.FormatUint(uint64(nodes[1].ID), 10),
-				Name: stored[1].GivenName(),
-			},
+			Created: micro(alice.CreatedAt),
 		},
-		Created: micro(alice.CreatedAt),
-	}, got)
+		got,
+	)
 
 	for _, path := range []string{"999", "abc", "-1", "1.0", "0", "007", "+7", "9223372036854775808", "18446744073709551616"} {
 		t.Run("not found "+path, func(t *testing.T) {
@@ -416,11 +424,15 @@ func TestCreateUser(t *testing.T) {
 	}
 
 	t.Run("every bad field at once", func(t *testing.T) {
-		p := decodeProblem(t, api.Post(Prefix+"/users", auth, map[string]any{
-			"name":          "-x",
-			"email":         "Dave <dave@example.com>",
-			"profilePicUrl": "javascript:alert(1)",
-		}), CodeInvalidField)
+		p := decodeProblem(
+			t,
+			api.Post(Prefix+"/users", auth, map[string]any{
+				"name":          "-x",
+				"email":         "Dave <dave@example.com>",
+				"profilePicUrl": "javascript:alert(1)",
+			}),
+			CodeInvalidField,
+		)
 		require.Equal(
 			t,
 			[]string{"body.email", "body.name", "body.profilePicUrl"},
@@ -489,9 +501,9 @@ func TestCreateUser(t *testing.T) {
 		{"bad JSON", `{"name": `, CodeInvalidRequest, ""},
 		{"a key given twice", `{"name": "frank", "name": "grace"}`, CodeInvalidRequest, ""},
 		{"not UTF-8", "{\"name\": \"fr\xffnk\"}", CodeInvalidRequest, ""},
-		// The validator matches NAME to name and checks only "ok"; the typed
-		// decode must not take the long value.
+		// Huma checks both spellings against name. Only NAME is invalid.
 		{"a key in another case beside the key", `{"name": "frank", "NAME": "` + strings.Repeat("x", 300) + `"}`, CodeInvalidField, "body.NAME"},
+		{"a valid value in another case beside the key", `{"name":"frank","NAME":"grace"}`, CodeInvalidField, "body.NAME"},
 		{"a key in another case", `{"NAME": "frank"}`, CodeInvalidField, ""},
 		{"a name too long", `{"name": "f` + strings.Repeat("x", 254) + `"}`, CodeInvalidField, "body.name"},
 		{"an email too long", `{"name": "frank", "email": "` + strings.Repeat("x", 245) + `@example.com"}`, CodeInvalidField, "body.email"},
@@ -629,6 +641,9 @@ func TestUserFieldErrorsSurviveOtherTypes(t *testing.T) {
 		{"null document", "null", []string{"body"}},
 		{"invalid sibling after type", `{"displayName":4,"name":"valid","email":"bad"}`, []string{"body.displayName", "body.email"}},
 		{"invalid sibling before type", `{"name":"valid","email":"bad","displayName":4}`, []string{"body.displayName", "body.email"}},
+		{"wrong type beside a case variant", `{"name":4,"NAME":"alice"}`, []string{"body.name", "body.NAME"}},
+		{"same wrong type in both spellings", `{"name":4,"NAME":4}`, []string{"body.name", "body.NAME"}},
+		{"two unknown spellings", `{"name":"alice","extra":4,"EXTRA":5}`, []string{"body.extra", "body.EXTRA"}},
 		{"valid sibling", `{"displayName":4,"name":"valid"}`, []string{"body.displayName"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -975,7 +990,11 @@ func TestUpdateUserTokenRule(t *testing.T) {
 				"token_cannot_change_user_name_or_email",
 				p.Details["rule"],
 			)
-			require.Equal(t, []any{}, p.Details["scopes"])
+			require.Equal(
+				t,
+				[]any{},
+				p.Details["scopes"],
+			)
 		})
 	}
 
@@ -1176,10 +1195,14 @@ func TestDeleteUser(t *testing.T) {
 
 		dry := api.Delete(userPath(u, "?withNodes=true&dryRun=true"), auth)
 		d := decodeDeletedUser(t, dry)
-		requireAnswer(t, `{
+		requireAnswer(
+			t,
+			`{
 			"nodes": `+refsJSON(t, nodes)+`,
 			"authKeyCount": 2, "apiKeyCount": 1, "expect": "`+d.Expect+`"
-		}`, dry.Body.Bytes())
+		}`,
+			dry.Body.Bytes(),
+		)
 		require.Equal(
 			t,
 			2,

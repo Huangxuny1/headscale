@@ -56,7 +56,6 @@ It needs no server and no database, and it writes no file.`,
 		"headscale check config",
 		"headscale check config config.yaml",
 	},
-	OldNames:      []string{"configtest"},
 	Local:         true,
 	ReadsConfig:   true,
 	IgnoresConfig: func(in checkConfigIn) bool { _, given := in.File.Get(); return given },
@@ -158,7 +157,11 @@ reason to stderr and exits 1. It needs no server and no config.`,
 			return "", err
 		}
 
-		err = config.CheckExtraRecordsData(named(in.File), extOf(in.File, b), b)
+		warnings, err := config.CheckExtraRecords(named(in.File), extOf(in.File, b), b)
+		for _, w := range warnings {
+			c.Note(warning(w))
+		}
+
 		if err != nil {
 			return "", err
 		}
@@ -189,6 +192,9 @@ writes no file.`,
 		"headscale check all",
 		"headscale check all config.yaml",
 	},
+	// check all and not check config: a configtest run before a restart
+	// must fail on every file that would stop serve.
+	OldNames:      []string{"configtest"},
 	Local:         true,
 	ReadsConfig:   true,
 	IgnoresConfig: func(in checkAllIn) bool { _, given := in.File.Get(); return given },

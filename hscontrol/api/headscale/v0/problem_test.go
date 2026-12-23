@@ -69,12 +69,19 @@ func TestMapError(t *testing.T) {
 		)
 	}
 
-	answer("/text", errors.New(`pq: relation "users" does not exist`)) //nolint:err113
+	//nolint:err113
+	answer(
+		"/text",
+		errors.New(`pq: relation "users" does not exist`),
+	)
 	answer(
 		"/undeclared",
 		newProblem(CodeUnhealthy, "the operation does not state this"),
 	)
-	answer("/unknown", newProblem("made_up", "x"))
+	answer(
+		"/unknown",
+		newProblem("made_up", "x"),
+	)
 
 	for _, path := range []string{"/text", "/undeclared", "/unknown"} {
 		rec := api.Get(Prefix + path)
@@ -146,7 +153,11 @@ func TestFromHumaError(t *testing.T) {
 		"query."+strings.Repeat("A", maxLocation-len("query.")),
 		long.Errors[0].Location,
 	)
-	require.Equal(t, "body.a?b??", long.Errors[1].Location)
+	require.Equal(
+		t,
+		"body.a?b??",
+		long.Errors[1].Location,
+	)
 
 	for status, want := range map[int]Code{
 		http.StatusBadRequest:     CodeInvalidRequest,
@@ -167,7 +178,7 @@ func TestFromHumaError(t *testing.T) {
 	}
 }
 
-// humaStatuses are the error statuses huma v2.40.0 answers by itself, read
+// humaStatuses are the error statuses huma v2.41.0 answers by itself, read
 // from its source. Each needs a code. When huma moves, read them again. Not
 // 406: with a default format huma answers JSON whatever Accept asks.
 var humaStatuses = []int{400, 404, 408, 413, 415, 422, 500}
@@ -186,7 +197,7 @@ func TestHumaStatuses(t *testing.T) {
 		if d.Path == "github.com/danielgtaylor/huma/v2" {
 			require.Equal(
 				t,
-				"v2.40.0",
+				"v2.41.0",
 				d.Version,
 				"huma moved: read the statuses it answers again, then update humaStatuses",
 			)

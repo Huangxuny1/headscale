@@ -55,7 +55,7 @@ Examples:
 
 Flags:
 
-      --columns string   Columns to show: a list, or +name and -name to change the default
+      --columns string   Column names, '*' for all, or +name and -name to amend defaults
       --list-columns     List the columns, the API field behind each, and exit
       --filter string    Keep the rows that match; may be repeated
       --sort string      Column to sort by; -name sorts in reverse
@@ -148,7 +148,9 @@ func TestRootHelpSections(t *testing.T) {
 		})
 	}
 
-	tree, err := testBuild("prog", "A program",
+	tree, err := testBuild(
+		"prog",
+		"A program",
 		cmd("local", nil),
 		cmd("when-flipped", func(i in) bool { return i.Flip }),
 		cmd("unless-flipped", func(i in) bool { return !i.Flip }),

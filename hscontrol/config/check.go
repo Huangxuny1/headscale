@@ -38,7 +38,12 @@ func ReadAtMost(name string, r io.Reader, limit int64) ([]byte, error) {
 	}
 
 	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("%s is larger than %d MiB, %w", name, limit>>20, ErrTooLarge)
+		return nil, fmt.Errorf(
+			"%s is larger than %d MiB, %w",
+			name,
+			limit>>20,
+			ErrTooLarge,
+		)
 	}
 
 	return b, nil
@@ -166,14 +171,24 @@ func CheckDERPMapData(name, ext string, b []byte) error {
 // CheckExtraRecordsData is [CheckExtraRecordsFile] of records that the
 // caller read: name names them in messages, ext names their format.
 func CheckExtraRecordsData(name, ext string, b []byte) error {
-	// An empty file is no records, as the server reads one.
-	if len(b) == 0 {
-		return nil
-	}
-
-	_, err := dns.ParseExtraRecords(name, ext, b)
+	_, err := CheckExtraRecords(name, ext, b)
 
 	return err
+}
+
+// CheckExtraRecords returns advisories alongside the validation result.
+func CheckExtraRecords(name, ext string, b []byte) ([]string, error) {
+	// An empty file is no records, as the server reads one.
+	if len(b) == 0 {
+		return nil, nil
+	}
+
+	records, err := dns.ParseExtraRecords(name, ext, b)
+	if err != nil {
+		return nil, err
+	}
+
+	return dns.ExtraRecordWarnings(name, records), nil
 }
 
 // CheckAll writes the report of "headscale check all" to w: the
@@ -188,7 +203,9 @@ func CheckAll(w io.Writer, cfg *types.Config, src string, err error) error {
 		return fmt.Errorf("%w: config, files not checked", ErrCheckFailed)
 	}
 
-	files := Files(cfg)
+	files := filesWithWarnings(cfg, func(message string) {
+		fmt.Fprintln(w, "warning:", message)
+	})
 
 	width := len("config")
 	for _, f := range files {
@@ -206,7 +223,14 @@ func CheckAll(w io.Writer, cfg *types.Config, src string, err error) error {
 		case err == nil:
 			printCheckLine(w, "ok", f.Key, f.Path, width, nil)
 		case f.CreatedAtStartup && errors.Is(err, os.ErrNotExist):
-			printCheckLine(w, "skip", f.Key, f.Path+" (missing; startup creates it)", width, nil)
+			printCheckLine(
+				w,
+				"skip",
+				f.Key,
+				f.Path+" (missing; startup creates it)",
+				width,
+				nil,
+			)
 		case errors.Is(err, ErrSecretNotRead):
 			printCheckLine(w, "skip", f.Key, f.Path+" ("+err.Error()+")", width, nil)
 		default:

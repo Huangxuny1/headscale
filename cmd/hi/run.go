@@ -13,9 +13,15 @@ import (
 )
 
 var (
-	ErrTestPatternRequired     = errors.New("test pattern is required as first argument or use --test flag")
-	ErrUnexpectedTestArguments = errors.New("expected a single test pattern; check flag spelling and shell quoting")
-	ErrInvalidTestBinary       = errors.New("test binary must be an executable regular file")
+	ErrTestPatternRequired = errors.New(
+		"test pattern is required as first argument or use --test flag",
+	)
+	ErrUnexpectedTestArguments = errors.New(
+		"expected a single test pattern; check flag spelling and shell quoting",
+	)
+	ErrInvalidTestBinary = errors.New(
+		"test binary must be an executable regular file",
+	)
 )
 
 type RunConfig struct {
@@ -113,7 +119,7 @@ func detectGoVersion() string {
 	if err != nil {
 		content, err = os.ReadFile(filepath.Join("..", "..", "go.mod"))
 		if err != nil {
-			return "1.27.4"
+			return "1.27.5"
 		}
 	}
 
@@ -125,5 +131,5 @@ func detectGoVersion() string {
 		}
 	}
 
-	return "1.27.4"
+	return "1.27.5"
 }

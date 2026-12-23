@@ -30,7 +30,7 @@ nodes in the Tailscale network. It assigns the IP addresses of the clients,
 creates the boundaries between each user, enables sharing machines between users,
 and exposes the advertised routes of your nodes.
 
-A [Tailscale network (tailnet)](https://tailscale.com/docs/concepts/tailnet) is
+A [Tailscale network (tailnet)](https://tailscale.com/docs/concepts/tailnet) is a
 private network which Tailscale assigns to a user in terms of private users or an
 organisation.
 
@@ -109,7 +109,7 @@ this project has adopted linting and style/formatting rules:
 The **Go** code is linted with [`golangci-lint`](https://golangci-lint.run) and
 formatted with the `golangci-lint` formatters
 ([`gofumpt`](https://github.com/mvdan/gofumpt), `gci`, `goimports`, and
-`golines` at width 88 in the packages `.golangci.yaml` names).
+`golines` at width 90).
 Please configure your editor to run the tools while developing and make sure to
 run `make lint` and `make fmt` before committing any code.
 

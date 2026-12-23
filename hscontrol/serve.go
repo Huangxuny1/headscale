@@ -148,7 +148,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 				return fmt.Errorf("creating profiling directory: %w", err)
 			}
 
-			defer profile.Start(profile.ProfilePath(profilingPath), profile.NoShutdownHook).Stop()
+			defer profile.Start(profile.ProfilePath(profilingPath), profile.NoShutdownHook).
+				Stop()
 		} else {
 			defer profile.Start(profile.NoShutdownHook).Stop()
 		}
@@ -164,7 +165,10 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	}
 
 	versionInfo := types.GetVersionInfo()
-	log.Info().Str("version", versionInfo.Version).Str("commit", versionInfo.Commit).Msg("starting headscale")
+	log.Info().
+		Str("version", versionInfo.Version).
+		Str("commit", versionInfo.Commit).
+		Msg("starting headscale")
 	log.Info().
 		Str("minimum_version", capver.TailscaleVersion(capver.MinSupportedCapabilityVersion)).
 		Msg("Clients with a lower minimum version will be rejected")
@@ -187,7 +191,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	defer releaseDrain()
 
 	// Before anything can call Change.
-	stopMapSessions := h.startMapSessions(drain) //nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
+	//nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
+	stopMapSessions := h.startMapSessions(drain)
 	defer stopMapSessions()
 
 	stopDERP, err := h.startDERP(ctx, errorGroup)
@@ -213,7 +218,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 
 	// One instance of each API serves both the unix socket and the remote
 	// router.
-	legacyAPI, tailscaleAPI, headscaleAPI := h.apiHandlers() //nolint:contextcheck // builds handlers; each request brings its context
+	//nolint:contextcheck // builds handlers; each request brings its context
+	legacyAPI, tailscaleAPI, headscaleAPI := h.apiHandlers()
 
 	// Servers: each stop shuts down within drain, then closes what is left.
 	var (
@@ -222,7 +228,9 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	)
 
 	if h.haHooks != nil {
-		detachSocket := h.haHooks.AttachSocket(socketHandler(legacyAPI, tailscaleAPI, headscaleAPI))
+		detachSocket := h.haHooks.AttachSocket(
+			socketHandler(legacyAPI, tailscaleAPI, headscaleAPI),
+		)
 		stopSocket := sync.OnceFunc(func() { detachSocket(drain()) })
 		defer stopSocket()
 
@@ -244,7 +252,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 			return err
 		}
 
-		stopSocket := socket.start(errorGroup, drain) //nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
+		//nolint:contextcheck // its stop runs after ctx ended; drain carries the deadline
+		stopSocket := socket.start(errorGroup, drain)
 		defer stopSocket()
 
 		var stopTLS func()
@@ -264,7 +273,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 
 		mainHTTPSrv = mainHTTP.srv
 
-		stopMain := mainHTTP.start(errorGroup, drain) //nolint:contextcheck // as stopSocket
+		//nolint:contextcheck // as stopSocket
+		stopMain := mainHTTP.start(errorGroup, drain)
 		defer stopMain()
 
 		insecureTLS, err := listenInsecureTLS(router)
@@ -272,10 +282,12 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 			return err
 		}
 
-		stopInsecureTLS := insecureTLS.start(errorGroup, drain) //nolint:contextcheck // as stopSocket
+		//nolint:contextcheck // as stopSocket
+		stopInsecureTLS := insecureTLS.start(errorGroup, drain)
 		defer stopInsecureTLS()
 
-		stopACME := tlsCfg.acmeListener().start(errorGroup, drain) //nolint:contextcheck // as stopSocket
+		//nolint:contextcheck // as stopSocket
+		stopACME := tlsCfg.acmeListener().start(errorGroup, drain)
 		defer stopACME()
 
 		// After the challenge listeners bind, or certmagic binds the port
@@ -292,7 +304,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 			return err
 		}
 
-		stopDebug := debug.start(errorGroup, drain) //nolint:contextcheck // as stopSocket
+		//nolint:contextcheck // as stopSocket
+		stopDebug := debug.start(errorGroup, drain)
 		defer stopDebug()
 	}
 
@@ -317,7 +330,8 @@ func (h *Headscale) Serve(ctx context.Context) (err error) {
 	stopTasks := h.startTasks(ctx)
 	defer stopTasks()
 
-	stopReload := h.startReload(tlsCfg) //nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+	//nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+	stopReload := h.startReload(tlsCfg)
 	defer stopReload()
 
 	// Dependents start once every listener is bound.
@@ -405,7 +419,10 @@ func (l *httpListener) shutdown(ctx context.Context) {
 }
 
 // listenSocket serves the APIs over the unix socket; see [socketHandler].
-func (h *Headscale) listenSocket(ctx context.Context, legacyAPI, tailscaleAPI, headscaleAPI http.Handler) (*httpListener, error) {
+func (h *Headscale) listenSocket(
+	ctx context.Context,
+	legacyAPI, tailscaleAPI, headscaleAPI http.Handler,
+) (*httpListener, error) {
 	err := h.ensureUnixSocketIsAbsent(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("removing old socket file: %w", err)
@@ -424,7 +441,11 @@ func (h *Headscale) listenSocket(ctx context.Context, legacyAPI, tailscaleAPI, h
 	}
 
 	// Change socket permissions
-	if err := os.Chmod(h.cfg.UnixSocket, fs.FileMode(h.cfg.UnixSocketPermission)); err != nil { //nolint:noinlineerr
+	//nolint:noinlineerr
+	if err := os.Chmod(
+		h.cfg.UnixSocket,
+		fs.FileMode(h.cfg.UnixSocketPermission),
+	); err != nil {
 		_ = socketListener.Close()
 
 		return nil, fmt.Errorf("changing socket permission: %w", err)
@@ -441,7 +462,11 @@ func (h *Headscale) listenSocket(ctx context.Context, legacyAPI, tailscaleAPI, h
 }
 
 // listenMain binds listen_addr, with TLS when tlsConfig is set.
-func (h *Headscale) listenMain(ctx context.Context, tlsConfig *tls.Config, router http.Handler) (*httpListener, error) {
+func (h *Headscale) listenMain(
+	ctx context.Context,
+	tlsConfig *tls.Config,
+	router http.Handler,
+) (*httpListener, error) {
 	httpServer := &http.Server{
 		Addr:        string(h.cfg.Addr),
 		Handler:     router,
@@ -525,7 +550,11 @@ func (h *Headscale) listenMetrics(ctx context.Context) (*httpListener, error) {
 		return nil, nil //nolint:nilnil // nil listener means off
 	}
 
-	debugHTTPListener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", string(h.cfg.MetricsAddr))
+	debugHTTPListener, err := (&net.ListenConfig{}).Listen(
+		ctx,
+		"tcp",
+		string(h.cfg.MetricsAddr),
+	)
 	if err != nil {
 		return nil, &types.ListenerBindError{
 			Listener: "metrics",
@@ -538,7 +567,11 @@ func (h *Headscale) listenMetrics(ctx context.Context) (*httpListener, error) {
 	log.Info().
 		Msgf("listening and serving debug and metrics on: %s", h.cfg.MetricsAddr)
 
-	return &httpListener{name: "debug http server", srv: h.debugHTTPServer(), ln: debugHTTPListener}, nil
+	return &httpListener{
+		name: "debug http server",
+		srv:  h.debugHTTPServer(),
+		ln:   debugHTTPListener,
+	}, nil
 }
 
 // startEphemeralGC starts the ephemeral node garbage collector and schedules
@@ -592,7 +625,9 @@ func (h *Headscale) reload(tlsBundle *tlsBundle) {
 	if tlsBundle.Reload != nil {
 		err := tlsBundle.Reload()
 		if err != nil {
-			log.Error().Err(err).Msg("reloading TLS certificate failed, still serving the previous one")
+			log.Error().
+				Err(err).
+				Msg("reloading TLS certificate failed, still serving the previous one")
 		}
 	}
 
@@ -602,7 +637,8 @@ func (h *Headscale) reload(tlsBundle *tlsBundle) {
 
 	log.Info().Msg("Reloading ACL policy")
 
-	changes, err := h.state.ReloadPolicy() //nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+	//nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+	changes, err := h.state.ReloadPolicy()
 	h.Change(changes...)
 
 	if err != nil {
@@ -689,7 +725,8 @@ func serveSignals(parent context.Context) (context.Context, context.CancelFunc) 
 			// Default handling first, so the stop a caller sees can
 			// already be forced.
 			signal.Stop(sigs)
-			cancel(fmt.Errorf("received %s", sig)) //nolint:err113 // a cause for logs, never matched
+			//nolint:err113 // a cause for logs, never matched
+			cancel(fmt.Errorf("received %s", sig))
 		case <-ctx.Done():
 			signal.Stop(sigs)
 		}
@@ -824,7 +861,8 @@ func (h *Headscale) startReload(tlsBundle *tlsBundle) func() {
 			case sig := <-sighup:
 				log.Info().Str("signal", sig.String()).Msg("Received SIGHUP")
 
-				h.reload(tlsBundle) //nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+				//nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+				h.reload(tlsBundle)
 			}
 		}
 	})

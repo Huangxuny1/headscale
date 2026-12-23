@@ -38,9 +38,13 @@ const (
 )
 
 var (
-	errInvalidPKCEMethod            = errors.New("pkce.method must be either 'plain' or 'S256'")
-	errURLSyntax                    = errors.New("invalid URL syntax")
-	ErrNoPrefixConfigured           = errors.New("no IPv4 or IPv6 prefix configured, minimum one prefix is required")
+	errInvalidPKCEMethod = errors.New(
+		"pkce.method must be either 'plain' or 'S256'",
+	)
+	errURLSyntax          = errors.New("invalid URL syntax")
+	ErrNoPrefixConfigured = errors.New(
+		"no IPv4 or IPv6 prefix configured, minimum one prefix is required",
+	)
 	ErrInvalidAllocationStrategy    = errors.New("invalid prefix allocation strategy")
 	ErrPrefixOutsideTailscaleRanges = errors.New("prefix outside the Tailscale ranges")
 )
@@ -59,7 +63,9 @@ func DefaultChallengeResolvers() []string {
 
 // IPAllocationStrategy is how new node IPs are picked. "" decodes without
 // error to the zero value (unset).
-type IPAllocationStrategy string //nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+//
+//nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+type IPAllocationStrategy string
 
 const (
 	// IPAllocationStrategySequential takes the next free address after
@@ -71,7 +77,9 @@ const (
 
 // PolicyMode is where the policy is stored. "" decodes without error to the
 // zero value (unset).
-type PolicyMode string //nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+//
+//nolint:recvcheck // UnmarshalText needs a pointer; the rest read the value
+type PolicyMode string
 
 const (
 	// PolicyModeDB keeps the policy in the database, set with `headscale
@@ -216,7 +224,7 @@ type NodeConfig struct {
 //   - A listen address ends in listen_addr.
 type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Config value is redacted too
 	// ServerURL is the URL clients connect to, with its `http://` or
-	// `https://` scheme, e.g. `https://headscale.example.com:443`. A trailing
+	// `https://` scheme, e.g. `https://headscale.example.com`. A trailing
 	// slash is trimmed on load. The hostname cannot be the same as
 	// `dns.base_domain` or any sub-domain that would cause the Headscale
 	// instance to have a `server_url` inside the MagicDNS namespace.
@@ -229,7 +237,7 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	Addr ListenAddr `example:"\"127.0.0.1:8080\"" koanf:"listen_addr"`
 
 	// MetricsAddr is the host:port serving `/metrics` and `/debug`; keep
-	// it private. Empty disables this listener.
+	// it private. An empty value disables this listener (default).
 	MetricsAddr ListenAddr `example:"\"127.0.0.1:9090\"" koanf:"metrics_listen_addr"`
 
 	// UnixSocket is where the server serves the API without
@@ -242,7 +250,7 @@ type Config struct { //nolint:recvcheck // MarshalJSON reads a value, so a Confi
 	UnixSocketPermission FileMode `example:"\"0660\"" koanf:"unix_socket_permission"`
 
 	// TrustedProxies are the CIDRs of reverse proxies whose `X-Forwarded-For`
-	// header is honoured, read from the right past these CIDRs. Empty
+	// header is honoured, read from the right past these CIDRs. An empty list
 	// ignores it. Set without a proxy in front, clients can spoof their
 	// source IP in logs and the `ip:publicAddress` posture attribute.
 	TrustedProxies []netip.Prefix `example:"[\"192.0.2.10/32\",\"2001:db8::10/128\"]" koanf:"trusted_proxies"`
@@ -367,14 +375,14 @@ type NoiseConfig struct {
 // is required, inside the Tailscale ranges (100.64.0.0/10,
 // fd7a:115c:a1e0::/48), which the client assumes.
 type PrefixesConfig struct {
-	// V4 is the IPv4 range, e.g. `100.64.0.0/10`. Empty gives nodes no IPv4
-	// address. Use a prefix inside `100.64.0.0/10`. A range outside it is not
-	// supported and logs a warning.
+	// V4 is the IPv4 range, e.g. `100.64.0.0/10`. An empty prefix disables IPv4
+	// address allocation. Use a prefix inside `100.64.0.0/10`. A range outside
+	// it is unsupported and headscale will refuse to start.
 	V4 *netip.Prefix `example:"\"100.64.0.0/24\"" koanf:"v4"`
 
-	// V6 is the IPv6 range, e.g. `fd7a:115c:a1e0::/48`. Empty gives nodes no
-	// IPv6 address. Use a prefix inside `fd7a:115c:a1e0::/48`. A range outside
-	// it is not supported and logs a warning.
+	// V6 is the IPv6 range, e.g. `fd7a:115c:a1e0::/48`. An empty prefix disables
+	// IPv6 address allocation. Use a prefix inside `fd7a:115c:a1e0::/48`. A
+	// range outside it is unsupported and headscale will refuse to start.
 	V6 *netip.Prefix `example:"\"fd7a:115c:a1e0::/64\"" koanf:"v6"`
 
 	// Allocation is how a new node's addresses are picked.
@@ -453,7 +461,7 @@ type CertificatesConfig struct {
 
 	// Zone is the public DNS zone challenge records are written to, when
 	// `dns.base_domain` sits below the zone apex. It must contain
-	// `dns.base_domain`. Empty uses `dns.base_domain`.
+	// `dns.base_domain`. An empty uses `dns.base_domain`.
 	Zone string `example:"\"example.com\"" koanf:"zone"`
 }
 
@@ -471,9 +479,9 @@ type DNSChallengeConfig struct {
 	PropagationTimeout time.Duration `example:"\"5m\"" koanf:"propagation_timeout"`
 
 	// Resolvers are the servers asked for the zone's nameservers, each an
-	// IP or host with an optional port (53 if omitted). Empty uses the
-	// default public resolvers. The system resolver is never used: on a
-	// host running MagicDNS it answers for `dns.base_domain` itself.
+	// IP or host with an optional port (53 if omitted). An empty value uses the
+	// default public resolvers. The system resolver is never used: on a host
+	// running MagicDNS it answers for `dns.base_domain` itself.
 	Resolvers []string `example:"[\"9.9.9.9:53\",\"[2620:fe::fe]:53\"]" koanf:"resolvers"`
 
 	// ProviderSettings is the DNS provider that writes challenge records:
@@ -516,7 +524,9 @@ func (c DNSChallengeConfig) ProviderNameText() (string, bool) {
 
 // NewProvider builds the provider ProviderSettings names, handing secret
 // each string setting under its full config key.
-func (c DNSChallengeConfig) NewProvider(secret func(key, value string) (string, error)) (hsdns.Provider, error) {
+func (c DNSChallengeConfig) NewProvider(
+	secret func(key, value string) (string, error),
+) (hsdns.Provider, error) {
 	return hsdns.NewProvider(
 		c.ProviderName(),
 		c.ProviderSettings,
@@ -760,7 +770,7 @@ type ACMEConfig struct {
 	// redirected to `server_url`.
 	HTTPListenAddr ListenAddr `example:"\"0.0.0.0:80\"" koanf:"http_listen_addr"`
 
-	// URL is the CA's ACME directory. Empty uses Let's Encrypt.
+	// URL is the CA's ACME directory. An empty value uses Let's Encrypt.
 	URL HTTPURL `example:"\"https://acme-staging-v02.api.letsencrypt.org/directory\"" koanf:"url"`
 
 	// Email is the contact address registered with the CA.
@@ -813,13 +823,13 @@ type OIDCConfig struct {
 	// Empty admits any domain.
 	AllowedDomains []string `example:"[\"example.com\"]" koanf:"allowed_domains"`
 
-	// AllowedEmails admits only users whose email address is listed. Empty
-	// admits any user.
+	// AllowedEmails admits only users whose email address is listed. An empty
+	// value admits any user.
 	AllowedEmails []string `example:"[\"alice@example.com\"]" koanf:"allowed_emails"`
 
 	// AllowedGroups admits only members of at least one listed group,
 	// from the provider's `groups` claim: UserInfo first, the ID token as
-	// fallback. Empty admits any group.
+	// fallback. An empty value admits any group.
 	AllowedGroups []string `example:"[\"headscale-users\"]" koanf:"allowed_groups"`
 
 	// RequireVerifiedEmail trusts an email only when the provider marks
@@ -901,8 +911,8 @@ type DERPServerConfig struct {
 	PrivateKeyPath string `example:"\"/var/lib/headscale/derp_server_private.key\"" koanf:"private_key_path" nix:"external"`
 
 	// IPv4 is the server's public IPv4 address. Clients connect to it
-	// instead of resolving the `server_url` hostname. Empty leaves them to
-	// DNS.
+	// instead of resolving the `server_url` hostname. An empty values uses DNS
+	// to resolve the IPv4 address.
 	IPv4 string `example:"\"198.51.100.1\"" koanf:"ipv4"`
 
 	// IPv6 is the server's public IPv6 address, used like
@@ -965,8 +975,8 @@ type AutoUpdateConfig struct {
 // unix_socket without authentication, or a remote address with an API key.
 type CLIConfig struct {
 	// Address is the remote server's host:port or URL; `https://` is
-	// assumed without a scheme. Empty uses `unix_socket`.
-	Address string `example:"\"headscale.example.com:443\"" koanf:"address"`
+	// assumed without a scheme. An empty value uses `unix_socket`.
+	Address string `example:"\"headscale.example.com\"" koanf:"address"`
 
 	// APIKey is the API key the CLI sends to `cli.address`, or
 	// `file:<path>` to read it from a file. Read only by the CLI.
@@ -1007,8 +1017,8 @@ type APIRateLimit struct {
 // CORSConfig lets a web UI on another origin call the API from a browser.
 type CORSConfig struct {
 	// AllowedOrigins are the origins, `scheme://host[:port]`, whose pages
-	// may call `/api/headscale/v0` and `/api/v2` from a browser. Empty sends
-	// no CORS headers. `*` is not accepted: this is an admin API.
+	// may call `/api/headscale/v0` and `/api/v2` from a browser. An empty value
+	// sends no CORS headers. `*` is not accepted: this is an admin API.
 	// `/api/v1` never sends CORS headers.
 	AllowedOrigins []string `example:"[\"https://admin.example.com\"]" koanf:"allowed_origins"`
 }
@@ -1017,8 +1027,8 @@ type CORSConfig struct {
 // stored.
 type PolicyConfig struct {
 	// Path is the HuJSON policy file read when `policy.mode` is `file`,
-	// relative to the configuration file. Empty starts without a policy,
-	// which allows all traffic.
+	// relative to the configuration file. An empty value starts without a
+	// policy, which allows all traffic.
 	Path string `example:"\"/etc/headscale/policy.hujson\"" koanf:"path" nix:"path"`
 
 	// Mode is where the policy is kept: in the file `policy.path`, or in
@@ -1063,8 +1073,7 @@ type Tuning struct {
 
 	// RegisterCacheMaxEntries bounds pending registrations. At capacity,
 	// new registrations are refused without evicting pending ones; SSH
-	// checks have a small reserve beyond it. Zero uses the default. See
-	// [Pending authentication limits](https://headscale.net/stable/ref/registration/#pending-authentication-limits).
+	// checks have a small reserve beyond it. Zero uses the default.
 	RegisterCacheMaxEntries int `example:"4096" koanf:"register_cache_max_entries"`
 
 	// NodeStoreBatchSize is how many node changes are batched before the
@@ -1087,23 +1096,6 @@ func (t Tuning) BatcherWorkerCount() int {
 	}
 
 	return DefaultBatcherWorkers()
-}
-
-// DERPShuffleSeed seeds the DERP node order: dns.base_domain, or the
-// server_url host while dns.base_domain is [DefaultBaseDomain]. Empty
-// seeds randomly on each start.
-func (c *Config) DERPShuffleSeed() string {
-	if c.DNSConfig.BaseDomain != DefaultBaseDomain {
-		return c.DNSConfig.BaseDomain
-	}
-
-	// A shared default domain would give every such server the same relay order.
-	u, err := url.Parse(c.ServerURL)
-	if err != nil {
-		return ""
-	}
-
-	return u.Hostname()
 }
 
 // Domain returns the hostname/domain part of the [Config.ServerURL].
@@ -1248,7 +1240,14 @@ func (d DNSConfig) NameserverWarnings() []string {
 	check := func(key string, nameservers []string) {
 		for _, ns := range nameservers {
 			if !validNameserver(ns) {
-				warnings = append(warnings, fmt.Sprintf("invalid nameserver %q in %s, ignoring", redactedURL(ns), key))
+				warnings = append(
+					warnings,
+					fmt.Sprintf(
+						"invalid nameserver %q in %s, ignoring",
+						redactedURL(ns),
+						key,
+					),
+				)
 			}
 		}
 	}

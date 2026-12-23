@@ -282,14 +282,16 @@ func registerUsers(api huma.API, b Backend) {
 		Description:  "Changes the fields that are sent and leaves the others, as JSON Merge Patch (RFC 7396). A user from OIDC cannot be changed. A new name or email must not equal the name, the email or the provider identifier of another user, without regard to case. An OAuth access token cannot change the name or the email.",
 		Tags:         []string{"Users"},
 		MaxBodyBytes: maxUserBody,
-	}, needs(scope.Users).withTokenRules(&tokenCannotChangeUserNameOrEmail), append([]answer{
-		userNotFound,
-		onError(
-			db.ErrCannotChangeOIDCUser,
-			CodeUserManagedByOIDC,
-			"The identity provider owns this user; change it there.",
-		),
-	}, userTaken...), func(ctx context.Context, in *updateUserInput) (*userOutput, error) {
+	}, needs(scope.Users).withTokenRules(&tokenCannotChangeUserNameOrEmail), append(
+		[]answer{
+			userNotFound,
+			onError(
+				db.ErrCannotChangeOIDCUser,
+				CodeUserManagedByOIDC,
+				"The identity provider owns this user; change it there.",
+			),
+		},
+		userTaken...), func(ctx context.Context, in *updateUserInput) (*userOutput, error) {
 		id, err := pathID[types.UserID](in.ID)
 		if err != nil {
 			return nil, err
@@ -425,6 +427,26 @@ var userFieldChecks = map[string]struct {
 	},
 }
 
+type userFieldError struct {
+	FieldError
+
+	members map[string]any
+}
+
+func userErrorMembers(details []*huma.ErrorDetail) map[string]any {
+	for _, d := range details {
+		if d == nil {
+			continue
+		}
+
+		if f, ok := d.Value.(userFieldError); ok {
+			return f.members
+		}
+	}
+
+	return nil
+}
+
 // checkUserFields checks each field the body gives, by its name, and
 // returns every one that is not valid, beside the errors of the schema: a
 // member of the wrong type stops the typed decode, not the check of its
@@ -491,7 +513,11 @@ func checkUserFields(raw []byte, patch bool) []error {
 
 	out := make([]error, len(errs))
 	for i, e := range errs {
-		out[i] = &huma.ErrorDetail{Location: e.Location, Message: e.Message, Value: e}
+		out[i] = &huma.ErrorDetail{
+			Location: e.Location,
+			Message:  e.Message,
+			Value:    userFieldError{e, members},
+		}
 	}
 
 	return out

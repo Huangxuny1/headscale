@@ -43,13 +43,57 @@ func (pol *Policy) checkResolvedDstPorts(
 	srcs := sourceCache{}
 
 	for _, grant := range grants {
+		if total > maxResolvedDstPorts {
+			break
+		}
+
 		if len(grant.Sources) == 0 {
 			continue
 		}
 
+		// Sources that name no address compile to no port rule, as in
+		// [Policy.compileOtherDests] and [Policy.compileOneViaGrant];
+		// capability rules still compile.
+		sources := srcs.get(pol, grant.Sources, users, nodes)
+		addressed := len(sources.strings(
+			sourcesHaveWildcard(grant.Sources),
+			sourcesHaveDangerAll(grant.Sources),
+			nodes,
+		)) > 0
+
+		if grant.HasVia() {
+			if addressed {
+				dsts, internet := resolveViaDestinations(
+					pol,
+					users,
+					nodes,
+					grant.Destinations,
+				)
+				total += viaDstPorts(
+					&compiledGrant{via: &viaGrantData{
+						viaTags:              grant.Via,
+						resolvedDsts:         dsts,
+						hasAutoGroupInternet: internet,
+						internetProtocols:    grant.InternetProtocols,
+					}},
+					nodes,
+				)
+			}
+
+			app, ok := grant.appPart()
+			if !ok {
+				continue
+			}
+
+			grant = app
+		}
+
 		var ports int64
-		for _, ipp := range grant.InternetProtocols {
-			ports += int64(len(ipp.Ports))
+
+		if addressed {
+			for _, ipp := range grant.InternetProtocols {
+				ports += int64(len(ipp.Ports))
+			}
 		}
 
 		count, self, app := pol.countDestinations(
@@ -71,7 +115,7 @@ func (pol *Policy) checkResolvedDstPorts(
 			}
 
 			if app && companions > 0 {
-				for _, src := range srcs.get(pol, grant.Sources, users, nodes).all {
+				for _, src := range sources.all {
 					total += companions * int64(len(src.Prefixes()))
 					if total > maxResolvedDstPorts {
 						break
@@ -84,10 +128,9 @@ func (pol *Policy) checkResolvedDstPorts(
 					owners = buildUserNodeIndex(nodes)
 				}
 
-				sources := srcs.get(pol, grant.Sources, users, nodes).all
 				total += selfDstPorts(
 					owners,
-					sources,
+					sources.all,
 					ports,
 					grant.App != nil,
 					companions,
@@ -95,14 +138,14 @@ func (pol *Policy) checkResolvedDstPorts(
 				)
 			}
 		}
+	}
 
-		if total > maxResolvedDstPorts {
-			return fmt.Errorf(
-				"%w: over %d",
-				ErrTooManyResolvedDstPorts,
-				maxResolvedDstPorts,
-			)
-		}
+	if total > maxResolvedDstPorts {
+		return fmt.Errorf(
+			"%w: over %d",
+			ErrTooManyResolvedDstPorts,
+			maxResolvedDstPorts,
+		)
 	}
 
 	return nil
@@ -200,10 +243,33 @@ func selfDstPorts(
 	return total
 }
 
-// compiledDstPorts counts the destination entries of compiled grants, as
-// [Policy.checkResolvedDstPorts] estimates them, leaving out via rules,
-// which compile per node.
-func compiledDstPorts(grants []compiledGrant) int64 {
+// viaDstPorts counts the destination entries of a via grant's rules on
+// every router, as [compileViaForNode] writes them.
+func viaDstPorts(cg *compiledGrant, nodes views.Slice[types.NodeView]) int64 {
+	var ports int64
+	for _, ipp := range cg.via.internetProtocols {
+		ports += int64(len(ipp.Ports))
+	}
+
+	var n int64
+
+	for _, node := range nodes.All() {
+		prefixes, internet := viaDstsForNode(cg, node)
+
+		dsts := int64(len(prefixes))
+		if internet {
+			dsts += int64(len(internetStrings()))
+		}
+
+		n += dsts * ports
+	}
+
+	return n
+}
+
+// compiledDstPorts counts the destination entries of compiled grants on
+// nodes, as [Policy.checkResolvedDstPorts] estimates them.
+func compiledDstPorts(grants []compiledGrant, nodes views.Slice[types.NodeView]) int64 {
 	var n int64
 
 	count := func(rules []tailcfg.FilterRule) {
@@ -217,6 +283,10 @@ func compiledDstPorts(grants []compiledGrant) int64 {
 
 	for _, g := range grants {
 		count(g.rules)
+
+		if g.via != nil {
+			n += viaDstPorts(&g, nodes)
+		}
 
 		if g.self != nil {
 			for _, kr := range g.self.byUser {

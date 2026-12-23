@@ -29,7 +29,12 @@ func (h *Headscale) startPolicyWatch(ctx context.Context) (func(), error) {
 
 	ctx, cancel := context.WithCancel(ctx)
 
-	waitWatch, err := util.WatchFile(ctx, h.cfg.AbsPath(h.cfg.Policy.Path), []byte(h.state.Policy().Data), h.reloadPolicyFile)
+	waitWatch, err := util.WatchFile(
+		ctx,
+		h.cfg.AbsPath(h.cfg.Policy.Path),
+		[]byte(h.state.Policy().Data),
+		h.reloadPolicyFile,
+	)
 	if err != nil {
 		cancel()
 
@@ -46,7 +51,8 @@ func (h *Headscale) startPolicyWatch(ctx context.Context) (func(), error) {
 			case <-ctx.Done():
 				return
 			case <-h.state.PolicyFileRetry():
-				h.reloadPolicyFile() //nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+				//nolint:contextcheck // the policy store has a deadline of its own, under the policy lock
+				h.reloadPolicyFile()
 			}
 		}
 	})
@@ -64,7 +70,9 @@ func (h *Headscale) reloadPolicyFile() {
 	h.Change(changes...)
 
 	if err != nil {
-		log.Error().Err(err).Msg("the policy file changed and is refused; the last valid policy stays in force")
+		log.Error().
+			Err(err).
+			Msg("the policy file changed and is refused; the last valid policy stays in force")
 
 		return
 	}
@@ -154,7 +162,9 @@ func (h *Headscale) scheduledTasks(ctx context.Context) {
 			if err != nil {
 				log.Error().Err(err).Msg("reaping expired oauth access tokens")
 			} else if reaped > 0 {
-				log.Debug().Int64("count", reaped).Msg("reaped expired oauth access tokens")
+				log.Debug().
+					Int64("count", reaped).
+					Msg("reaped expired oauth access tokens")
 			}
 
 		case <-expireTicker.C:
@@ -163,14 +173,18 @@ func (h *Headscale) scheduledTasks(ctx context.Context) {
 				changed            bool
 			)
 
-			lastExpiryCheck, expiredNodeChanges, changed = h.state.ExpireExpiredNodes(lastExpiryCheck)
+			lastExpiryCheck, expiredNodeChanges, changed = h.state.ExpireExpiredNodes(
+				lastExpiryCheck,
+			)
 
 			if c := h.state.CatchUpPolicyUsers(); !c.IsEmpty() {
 				h.Change(c)
 			}
 
 			if changed {
-				log.Trace().Interface("changes", expiredNodeChanges).Msgf("expiring nodes")
+				log.Trace().
+					Interface("changes", expiredNodeChanges).
+					Msgf("expiring nodes")
 
 				// Send the changes directly since they're already in the new format
 				for _, nodeChange := range expiredNodeChanges {
@@ -244,12 +258,13 @@ func (h *Headscale) refreshDERPMap(ctx context.Context) {
 		log.Info().Msg("fetching DERPMap updates")
 
 		derpMap, err := backoff.Retry(ctx, func() (*tailcfg.DERPMap, error) {
-			derpMap, err := derp.GetDERPMap(ctx, h.cfg.DERP, h.cfg.DERPShuffleSeed())
+			derpMap, err := derp.GetDERPMap(ctx, h.cfg.DERP, h.NoisePublicKey().String())
 			if err != nil {
 				return nil, err
 			}
 
-			err = h.addEmbeddedRegion(derpMap) //nolint:contextcheck // only a debug DNS lookup uses a context
+			//nolint:contextcheck // only a debug DNS lookup uses a context
+			err = h.addEmbeddedRegion(derpMap)
 			if err != nil {
 				return nil, err
 			}
@@ -271,12 +286,13 @@ func (h *Headscale) refreshDERPMap(ctx context.Context) {
 // sources that loaded; only a map with no region at all, after the embedded
 // region and the policy's derpMap, is fatal.
 func (h *Headscale) loadInitialDERPMap(ctx context.Context) error {
-	derpMap, derpErr := derp.GetDERPMap(ctx, h.cfg.DERP, h.cfg.DERPShuffleSeed())
+	derpMap, derpErr := derp.GetDERPMap(ctx, h.cfg.DERP, h.NoisePublicKey().String())
 	if derpErr != nil {
 		log.Warn().Err(derpErr).Msg("skipping DERP map sources that failed to load")
 	}
 
-	err := h.addEmbeddedRegion(derpMap) //nolint:contextcheck // only a debug DNS lookup uses a context
+	//nolint:contextcheck // only a debug DNS lookup uses a context
+	err := h.addEmbeddedRegion(derpMap)
 	if err != nil {
 		return err
 	}
